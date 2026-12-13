@@ -31,7 +31,9 @@ Nginx는 Ubuntu / Debian 계열 운영체제에서는
 
 경로에서 설정을 적용하고,
 
-CentOS/RHEL/
+CentOS/RHEL/Rocky Linux 계열에서는
+/etc/nginx/conf.d/default.conf (또는 별도 생성한 .conf 파일)
+/etc/nginx/nginx.conf (직접 server 블록을 작성한 경우)
 
 ```nginx
 server {
