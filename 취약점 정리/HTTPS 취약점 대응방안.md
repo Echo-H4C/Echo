@@ -35,6 +35,12 @@ CentOS/RHEL/Rocky Linux 계열에서는
 /etc/nginx/conf.d/default.conf (또는 별도 생성한 .conf 파일)
 /etc/nginx/nginx.conf (직접 server 블록을 작성한 경우)
 
+* 정확한 위치 찾기 (터미널 명령어)
+서버에 접속해 아래 명령어를 실행하면 8010 포트가 설정된 파일 경로를 바로 찾을 수 있음. (아닐 수도...?)
+```
+grep -rn "8010" /etc/nginx/
+```
+
 ```nginx
 server {
     listen 8010;
