@@ -24,6 +24,15 @@
 
 **Nginx**
 
+Nginx는 Ubuntu / Debian 계열 운영체제에서는
+
+/etc/nginx/sites-available/default (또는 서비스명.conf)
+/etc/nginx/conf.d/*.conf
+
+경로에서 설정을 적용하고,
+
+CentOS/RHEL/
+
 ```nginx
 server {
     listen 8010;
