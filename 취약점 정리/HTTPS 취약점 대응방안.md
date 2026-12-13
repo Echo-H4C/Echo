@@ -101,8 +101,8 @@ grep -rn "8010" /etc/httpd/
 1. 검색된 파일 중 `<VirtualHost *:8010>` 블록을 찾아 내부 내용을 리다이렉트 설정으로 변경합니다. (`Listen 8010` 구문은 지우지 말고 유지해야 8010으로 들어오는 요청을 받아 리다이렉트할 수 있습니다.)
 ```apache
 <VirtualHost *:8010>
-    ServerName 도메인_또는_IP
-    Redirect permanent / https://도메인_또는_IP:8443/
+    ServerName example.com
+    Redirect permanent / https://example.com:8443/
 </VirtualHost>
 
 ```
