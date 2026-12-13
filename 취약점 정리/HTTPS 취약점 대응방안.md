@@ -14,93 +14,112 @@
 
 (대응방안 출처 : Gemini)
 
-비표준 포트(HTTP `8010`, HTTPS `8443`)를 사용 중일 때는 표준 포트(80/443)와 달리 리다이렉트 시 **대상 포트 번호(`:8443`)를 명시**하거나, 보안 목적상 **8010 포트를 차단**하는 것이 핵심입니다.
+OS 배포판(Ubuntu/Debian 계열인지, CentOS/RHEL 계열인지)이나 설치 방식에 따라 설정 파일 위치가 조금씩 다릅니다. 각 웹 서버에서 **현재 `8010` 포트를 열고 있는 설정 파일**을 찾아 수정해야 합니다.
 
 ---
 
-### 1. 웹 서버에서 8010 → 8443 강제 리다이렉트 (접속 유도)
+### 1. Nginx 설정 파일 위치 및 수정 방법
 
-사용자가 `http://도메인:8010`으로 접속했을 때 자동으로 `https://도메인:8443`으로 넘어가게 하려면 리다이렉트 주소 뒤에 반드시 `:8443`을 붙여야 합니다.
+Nginx는 보통 메인 설정 파일에서 하위 설정 디렉터리를 `include` 하는 구조로 되어 있습니다.
 
-**Nginx**
+**주요 설정 파일 경로**
 
-Nginx는 Ubuntu / Debian 계열 운영체제에서는
+* **Ubuntu / Debian 계열:**
+* `/etc/nginx/sites-available/default` (또는 서비스명.conf)
+* `/etc/nginx/conf.d/*.conf`
 
-/etc/nginx/sites-available/default (또는 서비스명.conf)
-/etc/nginx/conf.d/*.conf
 
-경로에서 설정을 적용하고,
+* **CentOS / RHEL / Rocky Linux 계열:**
+* `/etc/nginx/conf.d/default.conf` (또는 별도 생성한 `.conf` 파일)
+* `/etc/nginx/nginx.conf` (직접 `server` 블록을 작성한 경우)
 
-CentOS/RHEL/Rocky Linux 계열에서는
-/etc/nginx/conf.d/default.conf (또는 별도 생성한 .conf 파일)
-/etc/nginx/nginx.conf (직접 server 블록을 작성한 경우)
 
-* 정확한 위치 찾기 (터미널 명령어)
-서버에 접속해 아래 명령어를 실행하면 8010 포트가 설정된 파일 경로를 바로 찾을 수 있음. (아닐 수도...?)
-```
+
+**정확한 파일 위치 찾기 (터미널 명령어)**
+서버에 접속해 아래 명령어를 실행하면 `8010` 포트가 설정된 파일 경로를 바로 찾을 수 있습니다.
+
+```bash
 grep -rn "8010" /etc/nginx/
+
 ```
 
+**수정 및 적용**
+
+1. 찾아낸 파일에서 `listen 8010;`이 들어있는 `server { ... }` 블록을 찾아 기존 내부 설정을 지우고 리다이렉트 코드로 교체합니다. (기존 `8443` `server` 블록은 그대로 둡니다.)
 ```nginx
 server {
     listen 8010;
-    server_name example.com;
+    server_name 도메인_또는_IP;
     return 301 https://$host:8443$request_uri;
 }
 
 ```
 
-*적용 확인:* `sudo nginx -t && sudo systemctl reload nginx` 실행 후 `curl -I http://도메인:8010` 입력 시 `Location: https://도메인:8443/`이 반환되는지 확인합니다.
 
-**Apache**
+2. 문법 오류 확인 및 반영:
+```bash
+sudo nginx -t && sudo systemctl reload nginx
 
+```
+
+
+*적용 확인:* `syntax is ok` 및 `test is successful` 메시지가 출력되고, `curl -I http://도메인:8010` 실행 시 `301 Moved Permanently`가 반환되면 정상 적용된 것입니다.
+
+---
+
+### 2. Apache 설정 파일 위치 및 수정 방법
+
+Apache 역시 OS 계열에 따라 설정 디렉터리 구조와 서비스 이름이 다릅니다.
+
+**주요 설정 파일 경로**
+
+* **Ubuntu / Debian 계열 (`apache2`):**
+* `/etc/apache2/sites-available/000-default.conf` (또는 서비스명.conf)
+* 포트 리슨 설정: `/etc/apache2/ports.conf` (`Listen 8010`이 정의되어 있음)
+
+
+* **CentOS / RHEL / Rocky Linux 계열 (`httpd`):**
+* `/etc/httpd/conf/httpd.conf`
+* `/etc/httpd/conf.d/*.conf` (예: `ssl.conf`, `vhost.conf` 등)
+
+
+
+**정확한 파일 위치 찾기 (터미널 명령어)**
+아래 명령어로 `8010` 포트가 포함된 설정 파일을 검색합니다.
+
+```bash
+# Ubuntu / Debian
+grep -rn "8010" /etc/apache2/
+
+# CentOS / RHEL
+grep -rn "8010" /etc/httpd/
+
+```
+
+**수정 및 적용**
+
+1. 검색된 파일 중 `<VirtualHost *:8010>` 블록을 찾아 내부 내용을 리다이렉트 설정으로 변경합니다. (`Listen 8010` 구문은 지우지 말고 유지해야 8010으로 들어오는 요청을 받아 리다이렉트할 수 있습니다.)
 ```apache
 <VirtualHost *:8010>
-    ServerName example.com
-    Redirect permanent / https://example.com:8443/
+    ServerName 도메인_또는_IP
+    Redirect permanent / https://도메인_또는_IP:8443/
 </VirtualHost>
 
 ```
 
-*적용 확인:* `sudo apachectl configtest && sudo systemctl reload apache2` 실행 후 동일한 `curl` 명령어로 리다이렉트 헤더를 확인합니다.
 
----
-
-### 2. 애플리케이션(WAS) 자체에서 8010 포트 비활성화
-
-Nginx나 Apache 같은 앞단 웹 서버 없이 Spring Boot(Tomcat), Node.js 등이 직접 8010과 8443 포트를 열고 있다면, 설정 파일에서 HTTP 커넥터(8010)를 제거하는 것이 가장 깔끔합니다.
-
-* **Spring Boot (`application.yml` / `properties`):**
-기본 서버 포트가 `8443`으로 설정된 상태에서, 별도 Java Config(`TomcatServletWebServerFactory` 등)로 추가해 둔 `8010` HTTP 커넥터 코드를 삭제합니다.
-* **Node.js (Express 등):**
-`http.createServer(app).listen(8010)` 구문을 제거하고 `https.createServer(options, app).listen(8443)`만 남깁니다.
-
----
-
-### 3. 방화벽에서 8010 포트 원천 차단 (보안 취약점 점검 대응)
-
-비표준 포트(8010/8443)는 주로 관리자 페이지나 내부 시스템, 개발/스테이징 서버에서 많이 사용됩니다. 이런 환경이거나 취약점 진단(HTTP 평문 통신 허용 지적) 대응 목적이라면 리다이렉트 대신 **8010 포트를 닫아버리는 것**이 가장 확실합니다.
-
-* **UFW (Ubuntu):**
+2. 문법 오류 확인 및 반영:
 ```bash
-sudo ufw delete allow 8010/tcp
+# Ubuntu / Debian
+sudo apache2ctl configtest && sudo systemctl reload apache2
+
+# CentOS / RHEL
+sudo apachectl configtest && sudo systemctl reload httpd
 
 ```
 
 
-* **Firewalld (CentOS/RHEL):**
-```bash
-sudo firewall-cmd --permanent --remove-port=8010/tcp
-sudo firewall-cmd --reload
-
-```
-
-
-* **클라우드 보안 그룹 / 방화벽 장비:** 인바운드 규칙에서 TCP `8010` 허용 규칙을 삭제하고 `8443`만 남겨둡니다.
-
-*적용 확인:* 외부에서 `telnet 도메인 8010` 또는 `nc -zv 도메인 8010` 실행 시 연결이 거부되거나 타임아웃이 발생하면 정상 조치된 것입니다.
-
----
+*적용 확인:* `Syntax OK`가 출력된 후 브라우저에서 `http://도메인:8010`으로 접속했을 때 주소창이 `https://도메인:8443`으로 자동 전환되는지 확인합니다.
 
 ### 주의사항 (HSTS 설정 시)
 
