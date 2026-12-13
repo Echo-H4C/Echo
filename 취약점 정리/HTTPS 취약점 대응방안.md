@@ -2,17 +2,36 @@
 
 일반적인 경우(80번 포트 HTTP, 443 포트 HTTPS)의 대응방안이다.
 
-일반적인 표준 포트 환경(HTTP `80`, HTTPS `443`)에서 사용자가 HTTP로 접근했을 때 자동으로 HTTPS로 전환되도록 하려면, **웹 서버 설정에서 301/308 리다이렉트**를 걸어주는 것이 가장 보편적이고 표준적인 조치입니다.
+표준 포트(HTTP `80`, HTTPS `443`) 환경에서 HTTP 접근을 HTTPS로 강제 리다이렉트할 때 수정해야 하는 **OS별 설정 파일 경로와 적용 코드**입니다.
 
 ---
 
-### 1. 웹 서버 리다이렉트 설정 (가장 일반적)
+### 1. Nginx 설정 파일 경로 및 적용 방법
 
-기존 HTTP(80번 포트) 가상 호스트 설정에서 모든 요청을 HTTPS(443번 포트) URL로 돌려보내도록 설정합니다.
+**주요 설정 파일 경로**
 
-**Nginx**
+* **Ubuntu / Debian 계열:**
+* `/etc/nginx/sites-available/default` (또는 별도 생성한 `도메인.conf`)
+* `/etc/nginx/conf.d/*.conf`
+
+
+* **CentOS / RHEL / Rocky Linux 계열:**
+* `/etc/nginx/conf.d/default.conf` (또는 별도 생성한 `.conf` 파일)
+* `/etc/nginx/nginx.conf` (메인 파일에 직접 `server` 블록을 작성한 경우)
+
+
+
+**정확한 파일 찾기:**
+
+```bash
+grep -rn "listen 80" /etc/nginx/
+
+```
+
+**수정 코드 (80번 포트 server 블록 교체 + 443번 포트 HSTS 추가):**
 
 ```nginx
+# 1) HTTP(80) -> HTTPS(443) 강제 리다이렉트
 server {
     listen 80;
     server_name example.com www.example.com;
@@ -20,13 +39,57 @@ server {
     return 301 https://$host$request_uri;
 }
 
+# 2) 기존 HTTPS(443) 블록 내부에 HSTS 헤더 추가 (권장)
+server {
+    listen 443 ssl;
+    server_name example.com www.example.com;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    # ... 기존 SSL 인증서 및 location 설정 유지 ...
+}
+
 ```
 
-*적용 명령어:* `sudo nginx -t && sudo systemctl reload nginx`
+**문법 검사 및 반영:**
 
-**Apache (`mod_alias` 사용 - 권장)**
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+
+```
+
+---
+
+### 2. Apache 설정 파일 경로 및 적용 방법
+
+**주요 설정 파일 경로**
+
+* **Ubuntu / Debian 계열 (`apache2`):**
+* HTTP 설정: `/etc/apache2/sites-available/000-default.conf` (또는 `도메인.conf`)
+* HTTPS 설정: `/etc/apache2/sites-available/default-ssl.conf` (또는 `도메인-le-ssl.conf`)
+* 포트 리슨 설정: `/etc/apache2/ports.conf` (`Listen 80` 정의됨)
+
+
+* **CentOS / RHEL / Rocky Linux 계열 (`httpd`):**
+* HTTP 설정: `/etc/httpd/conf/httpd.conf` 또는 `/etc/httpd/conf.d/vhost.conf`
+* HTTPS 설정: `/etc/httpd/conf.d/ssl.conf`
+
+
+
+**정확한 파일 찾기:**
+
+```bash
+# Ubuntu / Debian
+grep -rn "VirtualHost \*:80" /etc/apache2/
+
+# CentOS / RHEL
+grep -rn "VirtualHost \*:80" /etc/httpd/
+
+```
+
+**수정 코드 (80번 포트 VirtualHost 교체 + 443번 포트 HSTS 추가):**
 
 ```apache
+# 1) HTTP(80) -> HTTPS(443) 강제 리다이렉트
 <VirtualHost *:80>
     ServerName example.com
     ServerAlias www.example.com
@@ -34,52 +97,38 @@ server {
     Redirect permanent / https://example.com/
 </VirtualHost>
 
-```
+# 2) 기존 HTTPS(443) 블록 내부에 HSTS 헤더 추가 (권장)
+<VirtualHost *:443>
+    ServerName example.com
+    ServerAlias www.example.com
 
-*(참고: `.htaccess` 파일이나 조건부 분기가 필요한 경우 `RewriteEngine On` / `RewriteRule`을 사용하기도 합니다.)*
-*적용 명령어:* `sudo apachectl configtest && sudo systemctl reload apache2` (CentOS/RHEL 계열은 `httpd`)
-
----
-
-### 2. 클라우드 / 네트워크 장비 단에서 처리
-
-웹 서버 앞단에 로드밸런서나 CDN이 위치한다면 인프라 설정에서 클릭 몇 번으로 처리할 수 있어 실무에서 많이 쓰입니다.
-
-* **AWS ALB (Application Load Balancer):**
-`HTTP:80` 리스너 규칙 편집 → 기존 전달(Forward) 작업을 삭제하고 **리디렉션(Redirect) 대상: HTTPS, 포트: 443, 상태 코드: HTTP_301**로 설정합니다.
-* **Cloudflare:**
-대시보드 접속 → **SSL/TLS > Edge Certificates** → **Always Use HTTPS** 옵션을 켭니다.
-
----
-
-### 3. HSTS 헤더 추가 (보안 강화)
-
-리다이렉트 설정과 함께 HTTPS 응답 헤더에 HSTS(HTTP Strict Transport Security)를 추가하는 것이 보안 점검의 표준 권고사항입니다. 한 번이라도 HTTPS로 접속한 브라우저는 지정된 기간(`max-age`) 동안 사용자가 `http://`를 입력해도 서버에 요청을 보내기 전에 브라우저 스스로 `https://`로 변환하여 접속합니다.
-
-* **Nginx (443 server 블록 내부에 추가):**
-```nginx
-add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    # ... 기존 SSL 인증서 및 DocumentRoot 설정 유지 ...
+</VirtualHost>
 
 ```
 
+*(참고: Apache에서 `Header` 지시어를 사용하려면 `headers` 모듈이 활성화되어 있어야 합니다. Ubuntu/Debian 계열에서는 `sudo a2enmod headers` 명령으로 활성화할 수 있습니다.)*
 
-* **Apache (443 VirtualHost 블록 내부에 추가):**
-```apache
-Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+**문법 검사 및 반영:**
+
+```bash
+# Ubuntu / Debian
+sudo apache2ctl configtest && sudo systemctl reload apache2
+
+# CentOS / RHEL
+sudo apachectl configtest && sudo systemctl reload httpd
 
 ```
 
-
-
 ---
 
-### 정상 적용 확인 방법
+### 적용 결과 확인
 
-터미널에서 `curl -I http://도메인`을 입력했을 때 다음과 같이 **301(또는 308)** 응답 코드와 **https://** 로 시작하는 `Location` 헤더가 반환되면 정상적으로 조치된 것입니다.
+터미널에서 아래 명령어를 실행해 `301 Moved Permanently`와 `Location: https://...` 헤더가 출력되면 정상 적용된 것입니다.
 
-```http
-HTTP/1.1 301 Moved Permanently
-Location: https://example.com/
+```bash
+curl -I http://example.com
 
 ```
 
